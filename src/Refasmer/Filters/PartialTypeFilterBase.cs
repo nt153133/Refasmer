@@ -14,6 +14,13 @@ public abstract class PartialTypeFilterBase(bool omitNonApiMembers) : IImportFil
     public virtual bool AllowImport(TypeDefinition type, MetadataReader reader)
     {
         if (type.Attributes.HasFlag(TypeAttributes.Public)) return true;
+
+        // Dropping a compiler-generated type is only safe when the members whose signatures can name it are being
+        // dropped too. Fixed buffers (<x>e__FixedBuffer) are nested in public structs and named by kept field
+        // signatures, and anonymous types are named by private fields that omitNonApiMembers=false preserves;
+        // removing either leaves the importer with "Unknown type in signature" and no assembly at all.
+        if (!OmitNonApiMembers) return true;
+
         var isCompilerGenerated = AttributeCache.HasAttribute(reader, type, FullNames.CompilerGenerated);
         return !isCompilerGenerated;
     }

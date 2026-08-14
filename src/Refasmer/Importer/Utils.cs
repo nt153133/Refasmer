@@ -28,10 +28,13 @@ public partial class MetadataImporter
 
     private static readonly Func<object, int?> RowId = MetaUtil.RowId;
 
+    // A merged assembly can carry the same type under several resolution scopes - one per assembly that went into
+    // the merge - so none of these lookups are single by construction. SingleOrDefault throws on such an input and
+    // takes the whole import down with it; any of the duplicates is equally good for the purpose here.
     private EntityHandle FindMethod( string fullTypeName, string methodName, Func<BlobReader, bool> checkSignature )
     {
         var typeRefHandle = _reader.TypeReferences
-            .SingleOrDefault(h => _reader.GetFullname(h) == fullTypeName);
+            .FirstOrDefault(h => _reader.GetFullname(h) == fullTypeName);
 
         if (!IsNil(typeRefHandle))
         {
@@ -41,11 +44,11 @@ public partial class MetadataImporter
                 .Where(x => _reader.GetString(x.mr.Name) == methodName)
                 .Where(x => checkSignature(_reader.GetBlobReader(x.mr.Signature)))
                 .Select(x => x.mrh)
-                .SingleOrDefault();
+                .FirstOrDefault();
         }
 
         var typeDefHandle = _reader.TypeDefinitions
-            .SingleOrDefault(h => _reader.GetFullname(h) == fullTypeName);
+            .FirstOrDefault(h => _reader.GetFullname(h) == fullTypeName);
 
         if (!IsNil(typeDefHandle))
         {
@@ -54,7 +57,7 @@ public partial class MetadataImporter
                 .Where(x => _reader.GetString(x.md.Name) == methodName)
                 .Where(x => checkSignature(_reader.GetBlobReader(x.md.Signature)))
                 .Select(x => x.mdh)
-                .SingleOrDefault();
+                .FirstOrDefault();
         }
 
         return default;
@@ -80,12 +83,16 @@ public partial class MetadataImporter
         return default;
     }
 
+    /// <returns>A handle in the <em>output</em> metadata, ready to be used as a resolution scope.</returns>
     private AssemblyReferenceHandle FindOrCreateRuntimeReference()
     {
         var runtimeRef = FindRuntimeReference();
 
+        // FindRuntimeReference searches the source, so its handle is a row id in the source AssemblyRef table.
+        // Callers hand the result straight to the builder, where the same row id means a different assembly unless
+        // the table happened to be imported in the same order. Translate it.
         if (!IsNil(runtimeRef))
-            return runtimeRef;
+            return Import(runtimeRef);
 
         // For now always creating ref to mscorlib
         // TODO: try to detect which runtime should be referenced
